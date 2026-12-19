@@ -1,6 +1,6 @@
 # Đua Xe
 
-Game đua xe 2 người: TV làm màn hình, điện thoại làm vô lăng (nghiêng để lái).
+Game đua xe 2 người: TV làm màn hình (góc nhìn 3D phía sau xe, có âm thanh), điện thoại làm vô lăng (nghiêng để lái).
 
 - `index.html`: trang chọn TV / tay lái
 - `tv.html`: mở trên TV, hiện mã phòng và mã QR
