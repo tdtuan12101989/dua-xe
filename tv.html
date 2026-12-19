@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Đua xe cha con - TV</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+html,body{margin:0;height:100%;background:#2e7d32;overflow:hidden;font-family:system-ui,"Segoe UI",Roboto,sans-serif;color:#fff}
+canvas{display:block;width:100vw;height:100vh}
+#ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:rgba(8,18,38,.86);padding:2vh}
+#ov.hide{display:none}
+h1{font-size:8vh;margin:0 0 1vh;letter-spacing:.02em}
+.sub{font-size:3.2vh;opacity:.9;margin:0 0 1vh}
+.url{font-size:5.4vh;background:#fff;color:#111;padding:.8vh 3vh;border-radius:1.5vh;font-weight:800;margin:.6vh}
+.slots{display:flex;gap:4vw;margin:4vh 0 3vh}
+.slot{width:30vw;padding:3vh 2vh;border-radius:2.4vh;border:.6vh dashed rgba(255,255,255,.35);font-size:3.6vh;line-height:1.3}
+.slot b{display:block;font-size:5vh}
+.slot.on.p1{background:#e53935;border:.6vh solid #ffcdd2}
+.slot.on.p2{background:#1e88e5;border:.6vh solid #bbdefb}
+.hint{font-size:3.2vh;opacity:.9}
+.res{font-size:5vh;margin:1vh 0}
+h1{font-size:7vh}
+.room{display:flex;gap:3vw;align-items:center;justify-content:center;margin-top:1vh}
+.code{font-size:12vh;font-weight:900;letter-spacing:.12em;line-height:1;background:#ffd600;color:#111;padding:1vh 3vh;border-radius:2vh}
+.qr{background:#fff;padding:1vh 1vh 0;border-radius:1.5vh;line-height:0;border:1vh solid}
+.qr svg{width:26vh;height:26vh}
+.q1{border-color:#e53935}.q2{border-color:#1e88e5}
+.ql{line-height:1.2;font-size:3.4vh;font-weight:800;padding:.8vh 0;color:#fff;margin:0 -1vh;border-radius:0 0 .6vh .6vh}
+.q1 .ql{background:#e53935}.q2 .ql{background:#1e88e5}
+.qr.taken svg{opacity:.15}
+#big{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:32vh;font-weight:900;pointer-events:none;text-shadow:0 1vh 4vh rgba(0,0,0,.6)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="big"></div>
+<div id="ov"></div>
+<script>
+{
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const ov = document.getElementById('ov'), big = document.getElementById('big');
+let W, H;
+function resize(){ const d = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W*d; cv.height = H*d; ctx.setTransform(d,0,0,d,0,0); }
+addEventListener('resize', resize); resize();
+
+const LEN = 4200, MAXV = 72;
+const COL = {1:{body:'#e53935',dark:'#8e1b1b',name:'Xe Đỏ'}, 2:{body:'#1e88e5',dark:'#0b3c7a',name:'Xe Xanh'}};
+const center = d => Math.sin(d/260)*1.1 + Math.sin(d/97+1)*0.45;
+
+let seed = 1;
+const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
+let objs = [];
+function makeTrack(){
+  seed = (Date.now() % 100000) + 7;
+  objs = [];
+  for (let d = 160; d < LEN-90; d += 20 + rnd()*26){
+    const t = rnd(), x = rnd()*1.5 - .75;
+    const type = t < .36 ? 'cone' : t < .48 ? 'oil' : t < .6 ? 'boost' : 'star';
+    if (type === 'star') for (let k = 0; k < 3; k++) objs.push({d:d+k*7, x, type, got:{}});
+    else objs.push({d, x, type, got:{}});
+  }
+}
+
+const mk = i => ({i, X:0, y:0, v:0, steer:0, gas:0, on:false, name:COL[i].name, stars:0, spin:0, boost:0, fin:0, rank:0, rot:0, shake:0, last:0});
+const P = {1:mk(1), 2:mk(2)};
+function resetCars(){
+  for (const i of [1,2]) Object.assign(P[i], {X:center(0)+(i===1?-.45:.45), y:0, v:0, stars:0, spin:0, boost:0, fin:0, rank:0, rot:0, shake:0});
+}
+
+let state = 'lobby', tState = 0, finCount = 0;
+const conns = {1:null, 2:null};
+let code = '', peer = null, netStatus = 'Đang tạo phòng...';
+
+function toPhone(p, type, text){
+  const c = conns[p];
+  if (c && c.open) try { c.send({type, text: text || ''}); } catch (e) {}
+}
+
+function start(){
+  makeTrack(); resetCars(); finCount = 0;
+  state = 'count'; tState = 3.6; ov.classList.add('hide');
+  toPhone(1,'msg','Chuẩn bị...'); toPhone(2,'msg','Chuẩn bị...');
+}
+
+function botSteer(p){
+  let target = center(p.y + 25) + (p.i === 1 ? -.3 : .3);
+  for (const o of objs){
+    if (o.d < p.y || o.d > p.y + 45) continue;
+    if ((o.type === 'cone' || o.type === 'oil') && !o.got[p.i]){
+      const ox = center(o.d) + o.x;
+      if (Math.abs(ox - target) < .35) target = ox + (target > ox ? .45 : -.45);
+    }
+  }
+  return Math.max(-1, Math.min(1, (target - p.X) * 2.2));
+}
+
+function update(p, dt, now){
+  if (p.on && now - p.last > 4000) p.on = false;
+  if (!p.on && conns[p.i] && now - p.last < 1000) p.on = true;
+  const racing = state === 'race' && !p.fin;
+  const steer = p.on ? p.steer : botSteer(p);
+  const gas = racing ? (p.on ? p.gas : .92) : 0;
+  const off = Math.abs(p.X - center(p.y)) > 1;
+  const top = MAXV * (off ? .45 : 1) * (p.boost > 0 ? 1.45 : 1);
+  if (gas) p.v += (top - p.v) * Math.min(1, dt * .9);
+  else p.v = Math.max(0, p.v - (p.fin ? 30 : 16) * dt);
+  if (p.v > top) p.v -= (p.v - top) * Math.min(1, dt * 2);
+  if (p.spin > 0){ p.spin -= dt; p.rot += dt * 14; p.X += Math.sin(p.rot) * dt * .6; }
+  else if (state === 'race' || state === 'done'){ p.X += steer * 2.3 * dt * (.35 + .65 * p.v / MAXV); p.rot = steer * .35 * Math.min(1, p.v / 20); }
+  const c = center(p.y); p.X = Math.max(c - 1.55, Math.min(c + 1.55, p.X));
+  p.boost -= dt; p.shake = Math.max(0, p.shake - dt);
+  p.y += p.v * dt;
+  if (!racing) return;
+  for (const o of objs){
+    if (o.got[p.i] || Math.abs(o.d - p.y) > 5) continue;
+    if (Math.abs(center(o.d) + o.x - p.X) > .24) continue;
+    o.got[p.i] = 1;
+    if (o.type === 'cone'){ p.v *= .35; p.shake = .4; toPhone(p.i, 'hit'); }
+    else if (o.type === 'oil'){ p.spin = .9; p.v *= .7; toPhone(p.i, 'hit'); }
+    else if (o.type === 'boost'){ p.boost = 1.6; toPhone(p.i, 'boost'); }
+    else { p.stars++; }
+  }
+  if (p.y >= LEN){
+    p.fin = now; p.rank = ++finCount;
+    toPhone(p.i, 'msg', p.rank === 1 ? 'VỀ NHẤT! 🏆' : 'Về đích! Giỏi lắm!');
+    if (finCount === 1) tState = 12;
+  }
+}
+
+function drawCar(x, y, col, rot, w){
+  const h = w * 1.8;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; rr(-w/2+4, -h/2+6, w, h, w*.3); ctx.fill();
+  ctx.fillStyle = '#111';
+  for (const [a,b] of [[-1,-.55],[1,-.55],[-1,.55],[1,.55]]) { ctx.fillRect(a*w*.5 - (a>0?0:w*.14), b*h*.5 - h*.1, w*.14, h*.2); }
+  ctx.fillStyle = col.body; rr(-w*.42, -h/2, w*.84, h, w*.32); ctx.fill();
+  ctx.fillStyle = col.dark; rr(-w*.3, -h*.18, w*.6, h*.42, w*.15); ctx.fill();
+  ctx.fillStyle = '#bfe6ff'; rr(-w*.28, -h*.24, w*.56, h*.14, w*.08); ctx.fill();
+  ctx.fillStyle = '#fff59d'; ctx.fillRect(-w*.34, -h*.5+2, w*.16, h*.05); ctx.fillRect(w*.18, -h*.5+2, w*.16, h*.05);
+  ctx.restore();
+}
+function rr(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+function star(x, y, r){
+  ctx.beginPath();
+  for (let k = 0; k < 10; k++){ const a = -Math.PI/2 + k*Math.PI/5, rad = k%2 ? r*.45 : r; ctx.lineTo(x + Math.cos(a)*rad, y + Math.sin(a)*rad); }
+  ctx.closePath(); ctx.fillStyle = '#ffd600'; ctx.fill(); ctx.strokeStyle = '#ff8f00'; ctx.lineWidth = 2; ctx.stroke();
+}
+
+function view(p, vx, vw){
+  const sc = H / 210, carY = H * .74, RW = vw * .33;
+  const camX = center(p.y) * .6 + p.X * .4;
+  const sx = X => vx + vw/2 + (X - camX) * RW;
+  const shx = p.shake ? (Math.random()-.5) * 10 : 0;
+  ctx.save(); ctx.beginPath(); ctx.rect(vx, 0, vw, H); ctx.clip(); ctx.translate(shx, 0);
+  const step = 6, kerb = Math.max(6, RW * .06);
+  for (let sy = 0; sy < H; sy += step){
+    const d = p.y + (carY - sy) / sc, c = center(d), l = sx(c - 1), r = sx(c + 1), band = Math.floor(d / 22) & 1;
+    ctx.fillStyle = band ? '#4caf50' : '#43a047'; ctx.fillRect(vx-12, sy, vw+24, step+1);
+    ctx.fillStyle = band ? '#5b5b5f' : '#545458'; ctx.fillRect(l, sy, r - l, step+1);
+    ctx.fillStyle = band ? '#fff' : '#e53935'; ctx.fillRect(l - kerb, sy, kerb, step+1); ctx.fillRect(r, sy, kerb, step+1);
+    if (Math.floor(d / 12) & 1){ ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillRect(sx(c) - 3, sy, 6, step+1); }
+    if (d >= LEN && d < LEN + 10){
+      const n = 12, cw = (r - l) / n;
+      for (let k = 0; k < n; k++){ ctx.fillStyle = ((k + Math.floor((d - LEN) / 3.4)) & 1) ? '#111' : '#fff'; ctx.fillRect(l + k*cw, sy, cw + 1, step+1); }
+    }
+    if (d >= 0 && d < 3){ ctx.fillStyle = '#fff'; ctx.fillRect(l, sy, r - l, step+1); }
+  }
+  for (const o of objs){
+    const y = carY - (o.d - p.y) * sc;
+    if (y < -40 || y > H + 40) continue;
+    if (o.got[p.i] && (o.type === 'star' || o.type === 'cone')) continue;
+    const x = sx(center(o.d) + o.x), s = RW * .09;
+    if (o.type === 'cone'){
+      ctx.fillStyle = '#ff6d00'; ctx.beginPath(); ctx.moveTo(x, y - s*1.4); ctx.lineTo(x + s*.8, y + s*.6); ctx.lineTo(x - s*.8, y + s*.6); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillRect(x - s*.45, y - s*.3, s*.9, s*.28);
+      ctx.fillStyle = '#e65100'; ctx.fillRect(x - s, y + s*.5, s*2, s*.3);
+    } else if (o.type === 'oil'){
+      ctx.fillStyle = '#1a1a1a'; ctx.beginPath(); ctx.ellipse(x, y, s*1.5, s*.8, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(140,120,255,.5)'; ctx.beginPath(); ctx.ellipse(x - s*.4, y - s*.2, s*.5, s*.2, 0, 0, 7); ctx.fill();
+    } else if (o.type === 'boost'){
+      ctx.fillStyle = '#ffd600';
+      for (let k = 0; k < 2; k++){ const yy = y + k * s*.9; ctx.beginPath(); ctx.moveTo(x - s*1.2, yy + s*.5); ctx.lineTo(x, yy - s*.6); ctx.lineTo(x + s*1.2, yy + s*.5); ctx.lineTo(x + s*.8, yy + s*.8); ctx.lineTo(x, yy); ctx.lineTo(x - s*.8, yy + s*.8); ctx.fill(); }
+    } else star(x, y, s);
+  }
+  const cw = Math.max(26, RW * .17);
+  const other = P[p.i === 1 ? 2 : 1];
+  const oy = carY - (other.y - p.y) * sc;
+  if (oy > -60 && oy < H + 60) drawCar(sx(other.X), oy, COL[other.i], other.rot, cw);
+  drawCar(sx(p.X), carY, COL[p.i], p.rot, cw);
+  if (p.boost > 0){ ctx.fillStyle = 'rgba(255,214,0,.7)'; ctx.beginPath(); ctx.moveTo(sx(p.X) - cw*.3, carY + cw*.9); ctx.lineTo(sx(p.X), carY + cw*(1.6 + Math.random()*.5)); ctx.lineTo(sx(p.X) + cw*.3, carY + cw*.9); ctx.fill(); }
+  ctx.restore();
+
+  // HUD
+  const pad = Math.max(10, H * .02), fs = Math.max(16, H * .038);
+  ctx.fillStyle = COL[p.i].body; rr(vx + pad, pad, vw - pad*2, fs * 1.9, fs * .5); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = `800 ${fs}px system-ui,sans-serif`; ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left'; ctx.fillText(p.name + (p.on ? '' : ' (máy)'), vx + pad*2, pad + fs * .95);
+  ctx.textAlign = 'right'; ctx.fillText('★ ' + p.stars + '   ' + Math.round(p.v * 2) + ' km/h', vx + vw - pad*2, pad + fs * .95);
+  const by = pad + fs * 2.2, bw = vw - pad*2;
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; rr(vx + pad, by, bw, fs * .5, fs * .25); ctx.fill();
+  for (const q of [other, p]){ ctx.fillStyle = COL[q.i].body; const f = Math.min(1, q.y / LEN); ctx.beginPath(); ctx.arc(vx + pad + f * bw, by + fs*.25, fs * (q === p ? .42 : .3), 0, 7); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); }
+  if (p.fin){
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(vx, H * .38, vw, H * .2);
+    ctx.fillStyle = p.rank === 1 ? '#ffd600' : '#fff'; ctx.textAlign = 'center'; ctx.font = `900 ${H * .09}px system-ui,sans-serif`;
+    ctx.fillText(p.rank === 1 ? 'VỀ NHẤT!' : 'VỀ ĐÍCH!', vx + vw/2, H * .48);
+  }
+}
+
+function renderOv(){
+  ov.textContent = '';
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  if (state === 'done'){
+    ov.append(el('h1', null, '🏁 Kết quả'));
+    const order = [P[1], P[2]].sort((a, b) => (a.rank || 9) - (b.rank || 9));
+    order.forEach((q, k) => ov.append(el('div', 'res', (k === 0 ? '🏆 ' : '🥈 ') + q.name + ' — ★ ' + q.stars)));
+    ov.append(el('p', 'hint', 'Bấm "Chơi" trên điện thoại hoặc OK trên remote để đua lại'));
+  } else {
+    ov.append(el('h1', null, '🏎️ Đua Xe Cha Con'));
+    const base = new URL('phone.html', location.href).href.split('#')[0] + '#' + code;
+    const room = el('div', 'room');
+    const left = el('div');
+    left.append(el('p', 'sub', 'Mã phòng'));
+    left.append(el('div', 'code', netStatus ? '····' : code));
+    left.append(el('p', 'sub', netStatus || 'Quét mã QR của xe muốn lái'));
+    room.append(left);
+    if (!netStatus && window.qrcode){
+      for (const i of [1, 2]){
+        const q = qrcode(0, 'M'); q.addData(base + '-' + i); q.make();
+        const box = el('div', 'qr q' + i + (P[i].on ? ' taken' : ''));
+        box.innerHTML = q.createSvgTag({cellSize: 4, margin: 2});
+        box.append(el('div', 'ql', P[i].on ? P[i].name + ' ✓' : COL[i].name));
+        room.append(box);
+      }
+    }
+    ov.append(room);
+    const slots = el('div', 'slots');
+    for (const i of [1, 2]){
+      const s = el('div', 'slot p' + i + (P[i].on ? ' on' : ''));
+      s.append(el('b', null, P[i].on ? P[i].name : COL[i].name));
+      s.append(document.createTextNode(P[i].on ? 'Đã sẵn sàng ✓' : 'Chưa có ai (máy sẽ lái)'));
+      slots.append(s);
+    }
+    ov.append(slots);
+    ov.append(el('p', 'hint', 'Xoay ngang điện thoại như vô lăng · Giữ tay trên màn hình để chạy · Bấm "Chơi" để bắt đầu'));
+  }
+  ov.classList.remove('hide');
+}
+
+const ALPH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const clampS = v => Math.max(-1, Math.min(1, Number(v) || 0));
+function openRoom(keep){
+  if (!keep){ code = ''; for (let i = 0; i < 4; i++) code += ALPH[Math.floor(Math.random() * ALPH.length)]; }
+  if (peer) try { peer.destroy(); } catch (e) {}
+  if (typeof Peer === 'undefined'){ netStatus = 'Không tải được thư viện kết nối. Kiểm tra Internet rồi tải lại trang.'; if (state === 'lobby') renderOv(); return; }
+  netStatus = 'Đang tạo phòng...'; if (state === 'lobby') renderOv();
+  peer = new Peer('duaxechacon-' + code);
+  peer.on('open', () => { netStatus = ''; if (state === 'lobby') renderOv(); });
+  peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} });
+  peer.on('error', err => {
+    if (err.type === 'unavailable-id') return openRoom(false);
+    if (err.type === 'peer-unavailable') return;
+    netStatus = 'Mất kết nối Internet, đang thử lại...'; if (state === 'lobby') renderOv();
+    setTimeout(() => openRoom(true), 4000);
+  });
+  peer.on('connection', conn => {
+    conn.on('data', m => onData(conn, m));
+    conn.on('close', () => dropConn(conn));
+    conn.on('error', () => dropConn(conn));
+  });
+}
+function onData(conn, m){
+  if (!m || typeof m !== 'object') return;
+  if (m.type === 'hello'){
+    const want = m.p === 2 ? 2 : 1;
+    const s = !conns[want] ? want : !conns[3 - want] ? 3 - want : 0;
+    if (!s){ try { conn.send({type: 'full'}); } catch (e) {} setTimeout(() => conn.close(), 500); return; }
+    conn.slot = s; conns[s] = conn;
+    const p = P[s]; p.on = true; p.last = performance.now();
+    p.name = (typeof m.n === 'string' && m.n.trim()) ? m.n.trim().slice(0, 14) : COL[s].name;
+    conn.send({type: 'welcome', p: s});
+    if (state === 'lobby') renderOv();
+    return;
+  }
+  const s = conn.slot; if (!s || conns[s] !== conn) return;
+  const p = P[s];
+  if (m.type === 'in'){
+    p.steer = clampS(m.s); p.gas = m.g ? 1 : 0; p.last = performance.now();
+    if (!p.on){ p.on = true; if (state === 'lobby') renderOv(); }
+  } else if (m.type === 'btn'){ if (state === 'lobby' || state === 'done') start(); }
+}
+function dropConn(conn){
+  const s = conn.slot;
+  if (s && conns[s] === conn){ conns[s] = null; P[s].on = false; P[s].name = COL[s].name; if (state === 'lobby') renderOv(); }
+}
+openRoom(false);
+
+addEventListener('keydown', e => {
+  if (['Enter', ' ', 'MediaPlayPause', 'Select'].includes(e.key) && (state === 'lobby' || state === 'done')) start();
+});
+
+makeTrack(); resetCars(); renderOv();
+let lastT = performance.now();
+function frame(now){
+  const dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
+  if (state === 'count'){
+    tState -= dt;
+    big.textContent = tState > 2.6 ? '3' : tState > 1.6 ? '2' : tState > .6 ? '1' : 'ĐI!';
+    if (tState <= .6 && tState + dt > .6){ toPhone(1,'msg','ĐI!'); toPhone(2,'msg','ĐI!'); }
+    if (tState <= 0){ state = 'race'; big.textContent = ''; }
+  } else if (state === 'race'){
+    if (finCount > 0){ tState -= dt; }
+    if (finCount === 2 || (finCount === 1 && tState <= 0)){ state = 'done'; tState = 2.5; }
+  } else if (state === 'done' && tState > 0){
+    tState -= dt; if (tState <= 0) renderOv();
+  }
+  update(P[1], dt, now); update(P[2], dt, now);
+  ctx.fillStyle = '#2e7d32'; ctx.fillRect(0, 0, W, H);
+  const half = W / 2;
+  view(P[1], 0, half); view(P[2], half, half);
+  ctx.fillStyle = '#111'; ctx.fillRect(half - 3, 0, 6, H);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

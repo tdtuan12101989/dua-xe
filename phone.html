@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Đua xe cha con - Tay lái</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;background:#10182b;color:#fff;font-family:system-ui,Roboto,sans-serif;overflow:hidden;touch-action:none}
+section{position:fixed;inset:0;display:flex}
+[hidden]{display:none!important}
+#pick{flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px;text-align:center}
+#pick h1{margin:0;font-size:28px}
+#pick input{font-size:20px;padding:10px 14px;border-radius:12px;border:0;width:min(320px,90vw);text-align:center;user-select:text;-webkit-user-select:text}
+.cars{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+.car{border:0;border-radius:18px;color:#fff;font-size:22px;font-weight:800;padding:22px 26px;min-width:150px}
+.car small{display:block;font-weight:500;font-size:14px;opacity:.9;margin-top:4px}
+.c1{background:#e53935}.c2{background:#1e88e5}
+.note{font-size:14px;opacity:.75;max-width:420px}
+#pad{flex-direction:row}
+#left{flex:0 0 42%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;position:relative}
+#wheel{width:min(38vh,34vw);height:min(38vh,34vw);transition:transform .05s linear}
+#bar{width:70%;height:12px;background:rgba(255,255,255,.15);border-radius:6px;position:relative}
+#dot{position:absolute;top:-4px;width:20px;height:20px;border-radius:50%;background:#ffd600;left:calc(50% - 10px)}
+#gasArea{flex:1;margin:12px;border-radius:24px;display:flex;align-items:center;justify-content:center;font-size:min(7vh,30px);font-weight:900;text-align:center;border:4px dashed rgba(255,255,255,.35);background:rgba(255,255,255,.06)}
+#gasArea.on{background:#43a047;border-style:solid;border-color:#a5d6a7}
+#top{position:fixed;top:8px;left:8px;right:8px;display:flex;gap:8px;justify-content:space-between;pointer-events:none}
+#top button{pointer-events:auto}
+.btn{border:0;border-radius:12px;padding:10px 14px;font-size:15px;font-weight:700;background:rgba(255,255,255,.15);color:#fff;min-height:44px}
+.btn.go{background:#ffd600;color:#222;font-size:18px;padding:10px 22px}
+#msg{position:fixed;left:0;right:0;bottom:10px;text-align:center;font-size:20px;font-weight:800;pointer-events:none}
+.linkbtn{background:none;border:0;color:#9fb3d9;font-size:15px;text-decoration:underline;min-height:44px}
+#quick{font-size:30px;padding:30px 36px;width:min(420px,90vw)}
+.status{font-size:16px;font-weight:700;color:#ffd600;min-height:1.2em;margin:0}
+#code{font-size:28px;font-weight:900;letter-spacing:.2em;text-transform:uppercase}
+#warn{position:fixed;inset:auto 10px 50px 10px;background:#b71c1c;padding:10px;border-radius:10px;font-size:14px;text-align:center}
+</style>
+</head>
+<body>
+<section id="pick">
+  <h1>🏎️ Đua Xe Cha Con</h1>
+  <input id="code" maxlength="4" placeholder="Mã phòng trên TV" autocapitalize="characters" autocomplete="off">
+  <input id="name" maxlength="14" placeholder="Tên của bạn (VD: Bố)">
+  <div class="cars">
+    <button class="car c1" data-p="1">Xe ĐỎ</button>
+    <button class="car c2" data-p="2">Xe XANH</button>
+  </div>
+  <button id="quick" class="car" hidden>VÀO CHƠI<small>Chạm để bắt đầu</small></button>
+  <button id="other" class="linkbtn" hidden>Chọn xe khác / nhập mã khác</button>
+  <p id="status" class="status"></p>
+  <p class="note">Sau khi chọn xe, hãy xoay ngang điện thoại. Cầm như vô lăng: nghiêng trái/phải để lái, giữ ngón tay trên ô xanh để chạy.</p>
+</section>
+
+<section id="pad" hidden>
+  <div id="left">
+    <svg id="wheel" viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#ddd" stroke-width="9"/><circle cx="50" cy="50" r="11" fill="#ddd"/><path d="M8 50h31M61 50h31M50 61v31" stroke="#ddd" stroke-width="8"/><circle cx="50" cy="7" r="5" fill="#ffd600"/></svg>
+    <div id="bar"><div id="dot"></div></div>
+  </div>
+  <div id="gasArea">GIỮ ĐỂ<br>CHẠY 🚀</div>
+  <div id="top">
+    <button class="btn" id="change">Đổi xe</button>
+    <span>
+      <button class="btn" id="auto">Tự ga: TẮT</button>
+      <button class="btn" id="flip">Đảo lái</button>
+      <button class="btn go" id="play">▶ Chơi</button>
+    </span>
+  </div>
+  <div id="msg"></div>
+  <div id="warn" hidden>Chưa đọc được cảm biến nghiêng của điện thoại. Hãy mở trang bằng Chrome.</div>
+</section>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+let slot = 0, want = 1, gas = 0, autoGas = false, flip = false, steer = 0, gx = 0, gy = 0, got = false, wake = null, name = '', code = '';
+let peer = null, conn = null;
+try { $('name').value = localStorage.getItem('dxName') || ''; } catch (e) {}
+const hm = (location.hash || '').replace('#', '').toUpperCase().match(/^([A-Z0-9]{4})(?:-([12]))?/);
+if (hm){
+  $('code').value = hm[1];
+  if (hm[2]){
+    want = Number(hm[2]);
+    const b = $('quick'); b.hidden = false;
+    b.className = 'car c' + want;
+    b.firstChild.textContent = 'VÀO CHƠI ' + (want === 1 ? 'XE ĐỎ' : 'XE XANH') + ' ▶';
+    document.querySelector('.cars').hidden = true; $('code').hidden = true;
+    $('other').hidden = false;
+  }
+}
+$('other').onclick = () => { $('quick').hidden = true; $('other').hidden = true; $('code').hidden = false; document.querySelector('.cars').hidden = false; };
+$('quick').onclick = () => join(want);
+const status = t => { $('status').textContent = t; };
+
+async function goFull(){
+  try { await document.documentElement.requestFullscreen(); } catch (e) {}
+  try { await screen.orientation.lock('landscape'); } catch (e) {}
+  getWake();
+}
+async function getWake(){ try { wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && slot) getWake(); });
+
+function showPick(msg){
+  slot = 0; $('pad').hidden = true; $('pick').hidden = false; status(msg || '');
+  try { document.exitFullscreen(); } catch (e) {}
+}
+function showPad(){
+  $('pick').hidden = true; $('pad').hidden = false;
+  $('gasArea').style.borderColor = slot === 1 ? '#ef9a9a' : '#90caf9';
+  $('gasArea').style.background = slot === 1 ? 'rgba(229,57,53,.15)' : 'rgba(30,136,229,.15)';
+  show(slot === 1 ? 'Bạn là Xe ĐỎ' : 'Bạn là Xe XANH');
+  setTimeout(() => { if (!got) $('warn').hidden = false; }, 2500);
+}
+
+function dial(){
+  if (conn) try { conn.close(); } catch (e) {}
+  conn = peer.connect('duaxechacon-' + code, {serialization: 'json'});
+  const c = conn;
+  const t = setTimeout(() => { if (!c.open && conn === c) status('Không kết nối được tới TV. Kiểm tra mã phòng và cả hai cùng có Internet.'); }, 9000);
+  c.on('open', () => { clearTimeout(t); c.send({type: 'hello', p: want, n: name}); });
+  c.on('data', m => {
+    if (!m || typeof m !== 'object') return;
+    if (m.type === 'welcome'){ slot = m.p === 2 ? 2 : 1; showPad(); }
+    else if (m.type === 'full'){ showPick('Phòng đã đủ 2 người chơi.'); }
+    else if (m.type === 'hit'){ try { navigator.vibrate(180); } catch (x) {} show('Ối! 💥'); }
+    else if (m.type === 'boost'){ try { navigator.vibrate([40,40,40]); } catch (x) {} show('Tăng tốc! ⚡'); }
+    else if (m.type === 'msg') show(String(m.text || ''));
+  });
+  c.on('close', () => { if (conn === c){ conn = null; showPick('Mất kết nối với TV. Chọn xe để vào lại.'); } });
+}
+
+function connect(){
+  if (typeof Peer === 'undefined'){ status('Không tải được thư viện kết nối. Kiểm tra Internet rồi tải lại trang.'); return; }
+  status('Đang kết nối tới TV...');
+  if (peer && !peer.destroyed && peer.open) return dial();
+  if (peer) try { peer.destroy(); } catch (e) {}
+  peer = new Peer();
+  peer.on('open', dial);
+  peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} });
+  peer.on('error', e => {
+    if (e.type === 'peer-unavailable') status('Không tìm thấy phòng ' + code + '. Xem lại mã trên TV.');
+    else status('Lỗi kết nối (' + e.type + '). Thử lại nhé.');
+  });
+}
+
+document.querySelectorAll('.cars .car').forEach(b => b.addEventListener('click', () => join(Number(b.dataset.p))));
+function join(p){
+  code = $('code').value.trim().toUpperCase();
+  if (code.length !== 4){ status('Nhập mã phòng 4 ký tự đang hiện trên TV.'); return; }
+  want = p;
+  name = $('name').value.trim().slice(0, 14);
+  try { localStorage.setItem('dxName', name); } catch (e) {}
+  goFull();
+  connect();
+}
+
+$('change').onclick = () => { if (conn) try { conn.close(); } catch (e) {} conn = null; showPick(''); };
+$('auto').onclick = () => { autoGas = !autoGas; $('auto').textContent = 'Tự ga: ' + (autoGas ? 'BẬT' : 'TẮT'); paintGas(); };
+$('flip').onclick = () => { flip = !flip; $('flip').textContent = flip ? 'Đảo lái ✓' : 'Đảo lái'; };
+$('play').onclick = () => { if (conn && conn.open) conn.send({type: 'btn'}); };
+
+let msgT = 0;
+function show(t){ $('msg').textContent = t; clearTimeout(msgT); msgT = setTimeout(() => $('msg').textContent = '', 1600); }
+
+const ga = $('gasArea');
+let touching = 0;
+ga.addEventListener('pointerdown', e => { touching++; paintGas(); e.preventDefault(); });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) ga.addEventListener(ev, () => { touching = Math.max(0, touching - 1); paintGas(); });
+function paintGas(){ gas = (touching > 0 || autoGas) ? 1 : 0; ga.classList.toggle('on', !!gas); }
+
+addEventListener('devicemotion', e => {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x == null) return;
+  if (!got){ got = true; $('warn').hidden = true; }
+  gx = gx * .6 + a.x * .4; gy = gy * .6 + a.y * .4;
+});
+
+function readSteer(){
+  const o = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  const r = o * Math.PI / 180;
+  const up = gx * Math.sin(r) + gy * Math.cos(r);
+  const right = gx * Math.cos(r) - gy * Math.sin(r);
+  let deg = Math.atan2(-right, up) * 180 / Math.PI;
+  if (flip) deg = -deg;
+  if (Math.abs(deg) < 3) deg = 0;
+  return Math.max(-1, Math.min(1, deg / 30));
+}
+
+setInterval(() => {
+  steer = got ? readSteer() : 0;
+  $('wheel').style.transform = 'rotate(' + (steer * 90) + 'deg)';
+  $('dot').style.left = 'calc(' + (50 + steer * 50) + '% - 10px)';
+  if (slot && conn && conn.open) try { conn.send({type: 'in', s: Math.round(steer * 1000) / 1000, g: gas}); } catch (e) {}
+}, 40);
+}
+</script>
+</body>
+</html>
