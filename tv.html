@@ -9,7 +9,7 @@
 <style>
 html,body{margin:0;height:100%;background:#2e7d32;overflow:hidden;font-family:system-ui,"Segoe UI",Roboto,sans-serif;color:#fff}
 canvas{display:block;width:100vw;height:100vh}
-#ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:rgba(8,18,38,.86);padding:2vh}
+#ov{position:fixed;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:rgba(8,18,38,.86);padding:2vh}
 #ov.hide{display:none}
 h1{font-size:8vh;margin:0 0 1vh;letter-spacing:.02em}
 .sub{font-size:3.2vh;opacity:.9;margin:0 0 1vh}
@@ -30,10 +30,26 @@ h1{font-size:7vh}
 .ql{line-height:1.2;font-size:3.4vh;font-weight:800;padding:.8vh 0;color:#fff;margin:0 -1vh;border-radius:0 0 .6vh .6vh}
 .q1 .ql{background:#e53935}.q2 .ql{background:#1e88e5}
 .qr.taken svg{opacity:.15}
-#big{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:32vh;font-weight:900;pointer-events:none;text-shadow:0 1vh 4vh rgba(0,0,0,.6)}
+#big{position:fixed;top:0;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;font-size:32vh;font-weight:900;pointer-events:none;text-shadow:0 1vh 4vh rgba(0,0,0,.6)}
 </style>
 </head>
 <body>
+<script>
+// Kiểm tra trình duyệt (viết kiểu cũ để chạy được cả trên trình duyệt đời cũ)
+var __ok = false;
+function __showErr(msg){
+  if (__ok) return;
+  var d = document.getElementById('diag');
+  if (!d){ d = document.createElement('div'); d.id = 'diag'; document.body.appendChild(d); }
+  d.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:#10182b;color:#fff;font:24px sans-serif;padding:40px;z-index:99;text-align:center';
+  var m = navigator.userAgent.match(/Chrome\/(\d+)/);
+  d.innerHTML = '<h1 style="font-size:44px">Trình duyệt này không chạy được game</h1>' +
+    '<p>Trình duyệt có sẵn trên TV đã cũ' + (m ? ' (Chrome ' + m[1] + ')' : '') + '. Hãy cài <b>TV Bro</b> từ Google Play trên TV rồi mở lại trang này.</p>' +
+    '<p style="opacity:.6;font-size:16px">Lỗi: ' + String(msg).replace(/</g, '&lt;') + '<br>' + navigator.userAgent.replace(/</g, '&lt;') + '</p>';
+}
+window.onerror = function(msg){ __showErr(msg); };
+setTimeout(function(){ if (!__ok) __showErr('Game không khởi động được'); }, 4000);
+</script>
 <canvas id="c"></canvas>
 <div id="big"></div>
 <div id="ov"></div>
@@ -323,6 +339,7 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+__ok = true;
 }
 </script>
 </body>
