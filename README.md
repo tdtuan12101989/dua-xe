@@ -1,4 +1,4 @@
-# Đua Xe Cha Con
+# Đua Xe
 
 Game đua xe 2 người: TV làm màn hình, điện thoại làm vô lăng (nghiêng để lái).
 

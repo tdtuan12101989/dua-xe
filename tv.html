@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Đua xe cha con - TV</title>
+<title>Đua xe - TV</title>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
@@ -217,7 +217,7 @@ function renderOv(){
     order.forEach((q, k) => ov.append(el('div', 'res', (k === 0 ? '🏆 ' : '🥈 ') + q.name + ' — ★ ' + q.stars)));
     ov.append(el('p', 'hint', 'Bấm "Chơi" trên điện thoại hoặc OK trên remote để đua lại'));
   } else {
-    ov.append(el('h1', null, '🏎️ Đua Xe Cha Con'));
+    ov.append(el('h1', null, '🏎️ Đua Xe'));
     const base = new URL('phone.html', location.href).href.split('#')[0] + '#' + code;
     const room = el('div', 'room');
     const left = el('div');
