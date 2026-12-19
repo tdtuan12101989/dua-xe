@@ -338,7 +338,7 @@ function updateCar(car, dt, now){
     for (let n = prev; n <= cur; n++){ const sg = segs[n]; if (!sg) continue; for (const o of sg.obj) if (!o.got && Math.abs(car.x - o.x) < hitW[o.type]) hitObj(car, o); }
     if (car.z >= LEN){
       car.fin = now; car.rank = ++finCount; sfx(car.rank === 1 ? 'win' : 'fin', car);
-      setTimeout(() => speak(carLabel(car) + ' về ' + (car.rank === 1 ? 'nhất' : 'nhì')), car.rank === 1 ? 900 : 300);
+      setTimeout(() => speak(car.rank === 1 ? 'Chúc mừng ' + colorLabel(car) + ' về nhất!' : colorLabel(car) + ' về nhì!'), car.rank === 1 ? 900 : 300);
       toPhone(car.i, 'msg', car.rank === 1 ? 'VỀ NHẤT! 🏆' : 'Về đích! Giỏi lắm!');
       if (finCount === 1) tState = 12;
     }
@@ -561,6 +561,7 @@ function hudView(c){
     ctx.font = `900 ${r * 1.3}px system-ui,sans-serif`; ctx.fillText(String(c.rank), cx, cy + r * .06);
     ctx.fillStyle = gold ? '#ffd600' : '#fff'; ctx.font = `900 ${H * .065}px system-ui,sans-serif`;
     ctx.fillText(gold ? 'VỀ NHẤT!' : 'VỀ NHÌ!', cx, cy + r * 1.55);
+    if (gold){ ctx.font = `800 ${H * .036}px system-ui,sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText('Chúc mừng ' + colorLabel(c) + '!', cx, cy + r * 2.15, W * .92); }
   }
 }
 
@@ -636,19 +637,30 @@ function sfx(type){
     else if (type === 'fin'){ [523, 659, 784].forEach((f, k) => tone('triangle', f, 0, .25, .22, k * .15)); }
   } catch (e) {}
 }
-const MEL = [72, 0, 76, 0, 79, 0, 76, 0, 74, 0, 77, 0, 81, 0, 77, 0, 76, 0, 79, 0, 84, 0, 79, 0, 77, 76, 74, 0, 72, 0, 0, 0];
-const BASS = [48, 48, 55, 55, 50, 50, 57, 57, 52, 52, 55, 55, 53, 55, 48, 48];
+// Nhạc nền: 8 ô nhịp (Đô - La thứ - Fa - Sol), giai điệu + bass + trống
+const MEL = [
+  72, 76, 79, 76, 84, 0, 79, 0,   81, 0, 76, 0, 72, 76, 81, 0,
+  77, 0, 81, 84, 81, 0, 77, 0,    79, 0, 74, 79, 83, 0, 86, 0,
+  84, 0, 79, 76, 72, 0, 76, 79,   81, 79, 76, 72, 69, 0, 72, 0,
+  77, 81, 84, 81, 77, 0, 79, 81,  83, 0, 79, 0, 74, 0, 0, 0];
+const ROOT = [48, 45, 41, 43, 48, 45, 41, 43];
+const BASSP = [0, -1, 12, -1, 0, -1, 7, -1];
 function music(on){ SND.musOn = on; if (SND.on){ SND.next = SND.ctx.currentTime + .1; } }
 function musicTick(){
   if (!SND.on || !SND.musOn) return;
-  const c = SND.ctx, step = 60 / 150 / 2;
-  SND.mus.gain.setTargetAtTime(state === 'race' ? .25 : .55, c.currentTime, .3);
+  const c = SND.ctx, step = 60 / 140 / 2;
+  SND.mus.gain.setTargetAtTime(state === 'race' ? .42 : .7, c.currentTime, .3);
   if (SND.next < c.currentTime) SND.next = c.currentTime + .05;
   while (SND.next < c.currentTime + .25){
-    const i = SND.step % 32, t = SND.next;
-    const note = (m, d, type, vol) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.value = 440 * Math.pow(2, (m - 69) / 12); env(g, t, .01, vol, d); o.connect(g); g.connect(SND.mus); o.start(t); o.stop(t + d + .05); };
-    if (MEL[i]) note(MEL[i], step * .9, 'square', .05);
-    if (i % 2 === 0) note(BASS[(i / 2) % 16], step * 1.8, 'triangle', .12);
+    const i = SND.step % 64, bar = i >> 3, pos = i & 7, t = SND.next;
+    const osc = (f1, f2, d, type, vol) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f1, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d); env(g, t, .005, vol, d); o.connect(g); g.connect(SND.mus); o.start(t); o.stop(t + d + .05); };
+    const hit = (d, vol, type, freq) => { const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); n.buffer = SND.noise; f.type = type; f.frequency.value = freq; env(g, t, .002, vol, d); n.connect(f); f.connect(g); g.connect(SND.mus); n.start(t, Math.random() * .5); n.stop(t + d + .05); };
+    const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+    if (MEL[i]){ osc(mf(MEL[i]), 0, step * .9, 'square', .055); osc(mf(MEL[i]) * 1.005, 0, step * .9, 'triangle', .05); }
+    if (BASSP[pos] >= 0) osc(mf(ROOT[bar] + BASSP[pos]), 0, step * .95, 'triangle', .16);
+    if (pos === 0 || pos === 4 || pos === 5) osc(150, 45, .14, 'sine', .45);
+    if (pos === 2 || pos === 6){ hit(.13, .22, 'highpass', 1400); osc(220, 120, .07, 'triangle', .08); }
+    hit(.04, pos % 2 ? .05 : .08, 'highpass', 7000);
     SND.next += step; SND.step++;
   }
 }
@@ -656,6 +668,7 @@ for (const ev of ['click', 'touchstart']) addEventListener(ev, () => { if (!SND.
 
 // ---------------- Giọng đọc ----------------
 const carLabel = car => /^xe\s/i.test(car.name) ? car.name : 'Xe ' + car.name;
+const colorLabel = car => car.i === 1 ? 'xe màu đỏ' : 'xe màu xanh';
 function speak(text){
   try {
     const ss = window.speechSynthesis; if (!ss) return;
@@ -674,6 +687,7 @@ function renderOv(){
   if (state === 'done'){
     ov.append(el('h1', null, '🏁 Kết quả'));
     const order = [P[1], P[2]].sort((a, b) => (a.rank || 9) - (b.rank || 9) || b.z - a.z);
+    const cg = el('div', 'snd', '🎉 Chúc mừng ' + colorLabel(order[0]) + ' về nhất!'); cg.style.fontSize = '5vh'; ov.append(cg);
     order.forEach((q, k) => ov.append(el('div', 'res', (k === 0 ? '🥇 Số 1: ' : '🥈 Số 2: ') + carLabel(q) + ' — ★ ' + q.stars + (q.fin ? ' — ' + ((q.fin - raceT0) / 1000).toFixed(1) + ' giây' : ''))));
     ov.append(el('p', 'hint', 'Bấm "Chơi" trên điện thoại hoặc OK trên remote để đua lại'));
   } else {
