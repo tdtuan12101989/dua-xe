@@ -61,7 +61,7 @@ section{position:fixed;inset:0;display:flex}
   <div id="top">
     <button class="btn" id="change">Đổi xe</button>
     <span>
-      <button class="btn" id="auto">Tự ga: TẮT</button>
+      <button class="btn" id="auto">Tự chạy chậm: TẮT</button>
       <button class="btn" id="flip">Đảo lái</button>
       <button class="btn go" id="play">▶ Chơi</button>
     </span>
@@ -155,7 +155,7 @@ function join(p){
 }
 
 $('change').onclick = () => { if (conn) try { conn.close(); } catch (e) {} conn = null; showPick(''); };
-$('auto').onclick = () => { autoGas = !autoGas; $('auto').textContent = 'Tự ga: ' + (autoGas ? 'BẬT' : 'TẮT'); paintGas(); };
+$('auto').onclick = () => { autoGas = !autoGas; $('auto').textContent = 'Tự chạy chậm: ' + (autoGas ? 'BẬT' : 'TẮT'); paintGas(); };
 $('flip').onclick = () => { flip = !flip; $('flip').textContent = flip ? 'Đảo lái ✓' : 'Đảo lái'; };
 $('play').onclick = () => { if (conn && conn.open) conn.send({type: 'btn'}); };
 
@@ -190,7 +190,7 @@ setInterval(() => {
   steer = got ? readSteer() : 0;
   $('wheel').style.transform = 'rotate(' + (steer * 90) + 'deg)';
   $('dot').style.left = 'calc(' + (50 + steer * 50) + '% - 10px)';
-  if (slot && conn && conn.open) try { conn.send({type: 'in', s: Math.round(steer * 1000) / 1000, g: gas}); } catch (e) {}
+  if (slot && conn && conn.open) try { conn.send({type: 'in', s: Math.round(steer * 1000) / 1000, g: gas, a: autoGas ? 1 : 0}); } catch (e) {}
 }, 40);
 }
 </script>

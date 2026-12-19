@@ -263,7 +263,7 @@ function buildTrack(){
 const segAt = z => segs[clamp(Math.floor(z / SEG), 0, segs.length - 1)];
 
 // ---------------- Xe ----------------
-const newCar = i => ({i, x: 0, z: 0, speed: 0, steer: 0, gas: 0, on: false, name: COL[i].name, stars: 0, spin: 0, boost: 0, fin: 0, rank: 0, last: 0, rb: 1, shown: 0, off: false, usedGas: 0});
+const newCar = i => ({i, x: 0, z: 0, speed: 0, steer: 0, gas: 0, on: false, name: COL[i].name, stars: 0, spin: 0, boost: 0, fin: 0, rank: 0, last: 0, rb: 1, shown: 0, off: false, usedGas: 0, auto: 0});
 const P = {1: newCar(1), 2: newCar(2)};
 function resetCars(){
   for (const i of [1, 2]) Object.assign(P[i], {x: i === 1 ? -.45 : .45, z: START * SEG + 300, speed: 0, stars: 0, spin: 0, boost: 0, fin: 0, rank: 0, rb: 1, shown: 0, off: false});
@@ -321,8 +321,9 @@ function updateCar(car, dt, now){
   const s = segAt(car.z), pct = car.speed / MAXV, dx = dt * 2 * pct;
   car.x += dx * steer * STEER;
   car.x -= dx * pct * s.curve * CENTRI;
-  let top = MAXV * car.rb * (car.boost > 0 ? 1.4 : 1) * (car.on ? 1 : .9);
-  if (gas) car.speed += ACCEL * dt * (car.boost > 0 ? 2 : 1);
+  const slow = car.on && car.auto;
+  let top = MAXV * (slow ? .5 : car.rb) * (car.boost > 0 ? 1.4 : 1) * (car.on ? 1 : .9);
+  if (gas) car.speed += ACCEL * dt * (car.boost > 0 ? 2 : 1) * (slow ? .6 : 1);
   else car.speed -= (car.fin ? MAXV / 3 : DECEL) * dt;
   car.off = Math.abs(car.x) > 1.05;
   if (car.off && car.speed > OFF_LIMIT) car.speed -= OFF_DECEL * dt;
@@ -337,6 +338,7 @@ function updateCar(car, dt, now){
     for (let n = prev; n <= cur; n++){ const sg = segs[n]; if (!sg) continue; for (const o of sg.obj) if (!o.got && Math.abs(car.x - o.x) < hitW[o.type]) hitObj(car, o); }
     if (car.z >= LEN){
       car.fin = now; car.rank = ++finCount; sfx(car.rank === 1 ? 'win' : 'fin', car);
+      setTimeout(() => speak(carLabel(car) + ' về ' + (car.rank === 1 ? 'nhất' : 'nhì')), car.rank === 1 ? 900 : 300);
       toPhone(car.i, 'msg', car.rank === 1 ? 'VỀ NHẤT! 🏆' : 'Về đích! Giỏi lắm!');
       if (finCount === 1) tState = 12;
     }
@@ -549,9 +551,16 @@ function hudView(c){
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
   }
   if (c.fin){
-    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, H * .36, W, H * .2);
-    ctx.fillStyle = c.rank === 1 ? '#ffd600' : '#fff'; ctx.textAlign = 'center'; ctx.font = `900 ${H * .085}px system-ui,sans-serif`;
-    ctx.fillText(c.rank === 1 ? 'VỀ NHẤT!' : 'VỀ ĐÍCH!', W / 2, H * .46);
+    const cx = W / 2, cy = H * .4, r = H * .15, gold = c.rank === 1;
+    ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(0, cy - r * 1.3, W, r * 3.1);
+    const g = ctx.createRadialGradient(cx - r * .3, cy - r * .3, r * .1, cx, cy, r);
+    g.addColorStop(0, gold ? '#fff6b0' : '#ffffff'); g.addColorStop(1, gold ? '#e0a800' : '#9aa6b2');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
+    ctx.lineWidth = r * .1; ctx.strokeStyle = gold ? '#b37a00' : '#6c7780'; ctx.stroke();
+    ctx.fillStyle = gold ? '#7a4a00' : '#2f3a44'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `900 ${r * 1.3}px system-ui,sans-serif`; ctx.fillText(String(c.rank), cx, cy + r * .06);
+    ctx.fillStyle = gold ? '#ffd600' : '#fff'; ctx.font = `900 ${H * .065}px system-ui,sans-serif`;
+    ctx.fillText(gold ? 'VỀ NHẤT!' : 'VỀ NHÌ!', cx, cy + r * 1.55);
   }
 }
 
@@ -645,6 +654,19 @@ function musicTick(){
 }
 for (const ev of ['click', 'touchstart']) addEventListener(ev, () => { if (!SND.on) audioInit(); }, {passive: true});
 
+// ---------------- Giọng đọc ----------------
+const carLabel = car => /^xe\s/i.test(car.name) ? car.name : 'Xe ' + car.name;
+function speak(text){
+  try {
+    const ss = window.speechSynthesis; if (!ss) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'vi-VN'; u.rate = .95; u.pitch = 1.1;
+    const v = ss.getVoices().find(v => /^vi/i.test(v.lang)); if (v) u.voice = v;
+    ss.speak(u);
+  } catch (e) {}
+}
+if (window.speechSynthesis) try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch (e) {}
+
 // ---------------- Màn hình chờ / kết quả ----------------
 function renderOv(){
   ov.textContent = '';
@@ -652,7 +674,7 @@ function renderOv(){
   if (state === 'done'){
     ov.append(el('h1', null, '🏁 Kết quả'));
     const order = [P[1], P[2]].sort((a, b) => (a.rank || 9) - (b.rank || 9) || b.z - a.z);
-    order.forEach((q, k) => ov.append(el('div', 'res', (k === 0 ? '🏆 ' : '🥈 ') + q.name + ' — ★ ' + q.stars + (q.fin ? ' — ' + ((q.fin - raceT0) / 1000).toFixed(1) + ' giây' : ''))));
+    order.forEach((q, k) => ov.append(el('div', 'res', (k === 0 ? '🥇 Số 1: ' : '🥈 Số 2: ') + carLabel(q) + ' — ★ ' + q.stars + (q.fin ? ' — ' + ((q.fin - raceT0) / 1000).toFixed(1) + ' giây' : ''))));
     ov.append(el('p', 'hint', 'Bấm "Chơi" trên điện thoại hoặc OK trên remote để đua lại'));
   } else {
     ov.append(el('h1', null, '🏎️ Đua Xe'));
@@ -726,7 +748,7 @@ function onData(conn, m){
   const s = conn.slot; if (!s || conns[s] !== conn) return;
   const p = P[s];
   if (m.type === 'in'){
-    p.steer = clampS(m.s); p.gas = m.g ? 1 : 0; p.last = performance.now();
+    p.steer = clampS(m.s); p.gas = m.g ? 1 : 0; p.auto = m.a ? 1 : 0; p.last = performance.now();
     if (!p.on){ p.on = true; if (state === 'lobby') renderOv(); }
   } else if (m.type === 'btn'){ if (state === 'lobby' || state === 'done') start(); }
 }
