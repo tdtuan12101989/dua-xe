@@ -270,7 +270,9 @@ function resetCars(){
 }
 
 let state = 'lobby', tState = 0, finCount = 0, raceT0 = 0, lastBeep = '', shake = 0;
-let camX = 0, camY = CAM_H, camZ = 0, bgSky = 0, bgMtn = 0, bgHill = 0, bgTree = 0, lastCamZ = 0;
+const newCam = () => ({x: 0, y: CAM_H, z: 0, last: 0, sky: 0, mtn: 0, hill: 0, tree: 0, shake: 0});
+const cams = {1: newCam(), 2: newCam()};
+let camX = 0, camY = CAM_H, camZ = 0;
 const conns = {1: null, 2: null};
 let code = '', peer = null, netStatus = 'Đang tạo phòng...';
 
@@ -299,7 +301,7 @@ function botSteer(car){
 
 function hitObj(car, o){
   o.got = true;
-  if (o.type === 'cone'){ car.speed *= .4; shake = .35; sfx('hit', car); toPhone(car.i, 'hit'); }
+  if (o.type === 'cone'){ car.speed *= .4; cams[car.i].shake = .35; sfx('hit', car); toPhone(car.i, 'hit'); }
   else if (o.type === 'oil'){ car.spin = .9; car.speed *= .7; sfx('skid', car); toPhone(car.i, 'hit'); }
   else if (o.type === 'boost'){ car.boost = 1.6; sfx('boost', car); toPhone(car.i, 'boost'); }
   else { car.stars++; sfx('star', car); }
@@ -356,9 +358,8 @@ function tick(dt, now){
   }
   const a = P[1], b = P[2], lead = a.z >= b.z ? a : b, trail = lead === a ? b : a, gap = lead.z - trail.z;
   if (state === 'race' && !trail.fin){
-    lead.rb = 1 - clamp((gap - 3000) / 40000, 0, .22);
-    trail.rb = 1 + clamp((gap - 2000) / 30000, 0, .12);
-    if (gap > 30000 && !lead.fin) lead.speed = Math.min(lead.speed, trail.speed);
+    lead.rb = 1 - clamp((gap - 4000) / 50000, 0, .12);
+    trail.rb = 1 + clamp((gap - 3000) / 40000, 0, .08);
   } else { a.rb = 1; b.rb = 1; }
   updateCar(a, dt, now); updateCar(b, dt, now);
   bumpT -= dt;
@@ -368,15 +369,18 @@ function tick(dt, now){
     const back = a.z < b.z ? a : b; back.speed *= .97;
     if (bumpT <= 0){ sfx('bump'); bumpT = .4; }
   }
-  shake = Math.max(0, shake - dt);
+  for (const i of [1, 2]){
+    const car = P[i], cm = cams[i];
+    cm.shake = Math.max(0, cm.shake - dt);
+    cm.z = car.z - PLAYER_Z;
+    cm.x += (car.x * RW * .8 - cm.x) * Math.min(1, dt * 5);
+    const ts = segAt(car.z), tp = (car.z % SEG) / SEG;
+    cm.y = CAM_H + lerp(ts.p1.world.y, ts.p2.world.y, tp);
+    const moved = (cm.z - cm.last) / SEG, cv2 = ts.curve;
+    cm.sky += .001 * cv2 * moved; cm.mtn += .002 * cv2 * moved; cm.hill += .003 * cv2 * moved; cm.tree += .004 * cv2 * moved;
+    cm.last = cm.z;
+  }
   const tr = a.z <= b.z ? a : b;
-  camZ = tr.z - PLAYER_Z;
-  camX += (((a.x + b.x) / 2) * RW * .7 - camX) * Math.min(1, dt * 3);
-  const ts = segAt(tr.z), tp = (tr.z % SEG) / SEG;
-  camY = CAM_H + lerp(ts.p1.world.y, ts.p2.world.y, tp);
-  const moved = (camZ - lastCamZ) / SEG, cv2 = segAt(camZ + PLAYER_Z).curve;
-  bgSky += .001 * cv2 * moved; bgMtn += .002 * cv2 * moved; bgHill += .003 * cv2 * moved; bgTree += .004 * cv2 * moved;
-  lastCamZ = camZ;
   soundTick(tr);
 }
 
@@ -385,7 +389,7 @@ function project(p, cx, cy, cz){
   p.camera.x = -cx; p.camera.y = p.world.y - cy; p.camera.z = p.world.z - cz;
   const s = p.screen.scale = CAM_D / p.camera.z;
   p.screen.x = Math.round(W / 2 + s * p.camera.x * W / 2);
-  p.screen.y = Math.round(H / 2 - s * p.camera.y * H / 2);
+  p.screen.y = Math.round(H / 2 - s * p.camera.y * W / 2);
   p.screen.w = Math.round(s * RW * W / 2);
 }
 function poly(x1, y1, x2, y2, x3, y3, x4, y4, col){
@@ -469,15 +473,29 @@ function drawCar(car, s, now){
   ctx.fillStyle = '#fff'; ctx.fillText(label, xs, dy - fs * 1.15);
 }
 function render(now){
+  const FW = W, half = Math.floor(FW / 2);
+  for (const i of [1, 2]){
+    const vx = i === 1 ? 0 : FW - half;
+    W = half;
+    ctx.save(); ctx.beginPath(); ctx.rect(vx, 0, half, H); ctx.clip(); ctx.translate(vx, 0);
+    renderView(i, now);
+    hudView(P[i]);
+    ctx.restore();
+  }
+  W = FW;
+  ctx.fillStyle = '#0b0f18'; ctx.fillRect(half - 3, 0, 6 + (FW - 2 * half), H);
+}
+function renderView(vi, now){
+  const cm = cams[vi]; camX = cm.x; camY = cm.y; camZ = cm.z;
   ctx.save();
-  if (shake > 0) ctx.translate((Math.random() - .5) * 12, (Math.random() - .5) * 8);
+  if (cm.shake > 0) ctx.translate((Math.random() - .5) * 12, (Math.random() - .5) * 8);
   const g = ctx.createLinearGradient(0, 0, 0, H * .55); g.addColorStop(0, C.sky1); g.addColorStop(1, C.sky2);
   ctx.fillStyle = g; ctx.fillRect(-20, -20, W + 40, H * .55 + 22);
   ctx.fillStyle = C.grassD; ctx.fillRect(-20, H * .5, W + 40, H * .5 + 20);
-  layer(BG.clouds, bgSky, H * .03, H * .2);
-  layer(BG.mtn, bgMtn, H * .5 - H * .27, H * .29);
-  layer(BG.hills, bgHill, H * .5 - H * .12, H * .14);
-  layer(BG.trees, bgTree, H * .5 - H * .055, H * .07);
+  layer(BG.clouds, cm.sky, H * .04, H * .17);
+  layer(BG.mtn, cm.mtn, H * .5 - H * .24, H * .26);
+  layer(BG.hills, cm.hill, H * .5 - H * .11, H * .125);
+  layer(BG.trees, cm.tree, H * .5 - H * .05, H * .065);
 
   const base = segAt(camZ), bp = (camZ % SEG) / SEG;
   let maxy = H, x = 0, dx = -(base.curve * bp);
@@ -490,7 +508,7 @@ function render(now){
     if (!s.vis) continue;
     drawSeg(s); maxy = s.p2.screen.y;
   }
-  const cars = [P[1], P[2]];
+  const other = P[3 - vi], me = P[vi];
   for (let n = DRAW - 1; n > 0; n--){
     const s = segs[base.i + n]; if (!s || s.p1.camera.z <= CAM_D) continue;
     const sc = s.p1.screen.scale, px = o => s.p1.screen.x + sc * o * RW * W / 2;
@@ -504,33 +522,36 @@ function render(now){
     }
     if (s.i === START) drawArch(s, 'XUẤT PHÁT', '#1565c0');
     if (s.i === FINISH) drawArch(s, 'VỀ ĐÍCH', '#c62828');
-    for (const c of cars) if (Math.floor(c.z / SEG) === s.i) drawCar(c, s, now);
+    const oz = Math.floor(other.z / SEG), mz = Math.floor(me.z / SEG);
+    if (oz === s.i && other.z >= me.z) drawCar(other, s, now);
+    if (mz === s.i) drawCar(me, s, now);
+    if (oz === s.i && other.z < me.z) drawCar(other, s, now);
   }
   ctx.restore();
-  hud();
 }
-function hud(){
-  const fs = H * .032, pad = H * .022, pw = W * .25, ph = fs * 3.3;
-  const lead = P[1].z >= P[2].z ? 1 : 2;
-  for (const i of [1, 2]){
-    const c = P[i], x = i === 1 ? pad : W - pad - pw, rank = c.rank || (i === lead ? 1 : 2);
-    ctx.fillStyle = 'rgba(8,12,22,.8)'; rr(ctx, x, pad, pw, ph, fs * .6); ctx.fill();
-    ctx.fillStyle = COL[i].ui; rr(ctx, x, pad, fs * .45, ph, fs * .22); ctx.fill();
-    ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillStyle = '#fff';
-    ctx.font = `800 ${fs}px system-ui,sans-serif`; ctx.fillText(c.name + (c.on ? '' : ' (máy)'), x + fs * 1.1, pad + fs * .95, pw * .62);
-    ctx.textAlign = 'right'; ctx.fillStyle = rank === 1 ? '#ffd600' : '#cfd8e3'; ctx.fillText('HẠNG ' + rank, x + pw - fs * .6, pad + fs * .95);
-    ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = `900 ${fs * 1.35}px system-ui,sans-serif`;
-    ctx.fillText(Math.round(c.speed / MAXV * 240) + ' km/h', x + fs * 1.1, pad + fs * 2.35);
-    ctx.textAlign = 'right'; ctx.fillStyle = '#ffd600'; ctx.fillText('★ ' + c.stars, x + pw - fs * .6, pad + fs * 2.35);
-  }
-  const bw = W * .3, bx = (W - bw) / 2, by = pad + fs * .9;
-  ctx.fillStyle = 'rgba(8,12,22,.8)'; rr(ctx, bx - fs * .5, pad, bw + fs * 1.6, fs * 1.8, fs * .6); ctx.fill();
+function hudView(c){
+  const fs = H * .03, pad = H * .02, pw = W - pad * 2, ph = fs * 4.4;
+  const rank = c.rank || (c.z >= P[3 - c.i].z ? 1 : 2);
+  ctx.fillStyle = 'rgba(8,12,22,.92)'; rr(ctx, pad, pad, pw, ph, fs * .6); ctx.fill();
+  ctx.fillStyle = COL[c.i].ui; rr(ctx, pad, pad, fs * .45, ph, fs * .22); ctx.fill();
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillStyle = '#fff';
+  ctx.font = `800 ${fs}px system-ui,sans-serif`; ctx.fillText(c.name + (c.on ? '' : ' (máy)'), pad + fs * 1.1, pad + fs * .95, pw * .42);
+  ctx.textAlign = 'center'; ctx.fillStyle = rank === 1 ? '#ffd600' : '#cfd8e3'; ctx.fillText('HẠNG ' + rank, pad + pw * .58, pad + fs * .95);
+  ctx.textAlign = 'right'; ctx.fillStyle = '#ffd600'; ctx.fillText('★ ' + c.stars, pad + pw - fs * .7, pad + fs * .95);
+  ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = `900 ${fs * 1.3}px system-ui,sans-serif`;
+  ctx.fillText(Math.round(c.speed / MAXV * 240) + ' km/h', pad + fs * 1.1, pad + fs * 2.35);
+  const bx = pad + fs * 1.1, bw = pw - fs * 3.2, by = pad + fs * 3.65;
   ctx.fillStyle = 'rgba(255,255,255,.3)'; rr(ctx, bx, by - fs * .12, bw, fs * .24, fs * .12); ctx.fill();
-  ctx.font = `${fs}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.fillText('🏁', bx + bw + fs * .35, by);
-  for (const i of [2, 1]){
-    const f = clamp((P[i].z - START * SEG) / (LEN - START * SEG), 0, 1);
-    ctx.fillStyle = COL[i].ui; ctx.beginPath(); ctx.arc(bx + f * bw, by, fs * .42, 0, 7); ctx.fill();
+  ctx.font = `${fs * .9}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.fillText('🏁', bx + bw + fs * .7, by);
+  for (const q of [P[3 - c.i], c]){
+    const f = clamp((q.z - START * SEG) / (LEN - START * SEG), 0, 1);
+    ctx.fillStyle = COL[q.i].ui; ctx.beginPath(); ctx.arc(bx + f * bw, by, fs * (q === c ? .42 : .3), 0, 7); ctx.fill();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  if (c.fin){
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, H * .36, W, H * .2);
+    ctx.fillStyle = c.rank === 1 ? '#ffd600' : '#fff'; ctx.textAlign = 'center'; ctx.font = `900 ${H * .085}px system-ui,sans-serif`;
+    ctx.fillText(c.rank === 1 ? 'VỀ NHẤT!' : 'VỀ ĐÍCH!', W / 2, H * .46);
   }
 }
 
@@ -573,11 +594,11 @@ function soundTick(tr){
     const freq = 38 + gear * 10 + r * 75 + (car.boost > 0 ? 20 : 0);
     e.o1.frequency.setTargetAtTime(freq, t, .05); e.o2.frequency.setTargetAtTime(freq * .5, t, .05);
     e.f.frequency.setTargetAtTime(350 + pct * 1600 + (car.usedGas ? 300 : 0), t, .08);
-    const dist = Math.abs(car.z - tr.z), near = clamp(1 - dist / 30000, .25, 1);
+    const near = 1;
     const vol = state === 'lobby' ? 0 : (.035 + pct * .07) * (car.usedGas ? 1 : .65) * near;
     e.g.gain.setTargetAtTime(vol, t, .08);
     e.ng.gain.setTargetAtTime(car.off && car.speed > 500 ? .25 * pct : 0, t, .05);
-    if (e.pan) e.pan.pan.setTargetAtTime(clamp((car.x * RW - camX) / RW * .6, -.8, .8), t, .1);
+    if (e.pan) e.pan.pan.setTargetAtTime(i === 1 ? -.55 : .55, t, .1);
   }
   musicTick();
 }
@@ -721,10 +742,10 @@ addEventListener('keydown', e => {
 });
 
 // ---------------- Khởi động ----------------
-function resize(){ H = 720; W = Math.round(H * Math.max(1.2, innerWidth / innerHeight)); cv.width = W; cv.height = H; }
+function resize(){ H = 720; W = Math.round(H * Math.max(1.4, innerWidth / innerHeight)); cv.width = W; cv.height = H; }
 addEventListener('resize', resize); resize();
 buildSprites(); buildBG(); buildTrack(); resetCars();
-camZ = lastCamZ = P[1].z - PLAYER_Z;
+for (const i of [1, 2]){ cams[i].z = cams[i].last = P[i].z - PLAYER_Z; cams[i].x = P[i].x * RW * .8; }
 openRoom(false);
 renderOv();
 
