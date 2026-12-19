@@ -278,7 +278,7 @@ function buildTrack(){
     else for (let k = 0; k < 3; k++) segs[n + k * 2].obj.push({type: 'star', x, got: false});
   }
   traffic = [];
-  for (let n = 70; n < FINISH - 60; n += 26 + (rnd() * 30 | 0)){
+  for (let n = 70; n < FINISH - 60; n += 80 + (rnd() * 86 | 0)){
     const truck = rnd() < .25, pal = truck ? SPR.truck : SPR.traffic;
     traffic.push({z: n * SEG, x: LANE_X[rnd() * 3 | 0], speed: MAXV * (truck ? .2 + rnd() * .05 : .25 + rnd() * .1), img: pal[rnd() * pal.length | 0], w: truck ? CAR_W * 1.12 : CAR_W, len: truck ? 700 : 480});
   }
