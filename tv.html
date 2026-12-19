@@ -116,6 +116,22 @@ function carSprite(color, turn, plate){
     c.fillStyle = '#111'; c.font = 'bold 18px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(plate, 200, 169);
   });
 }
+function truckSprite(color){
+  return mk(400, 380, c => {
+    c.fillStyle = 'rgba(0,0,0,.38)'; c.beginPath(); c.ellipse(200, 364, 196, 14, 0, 0, 7); c.fill();
+    c.fillStyle = '#121212'; for (const x of [26, 92, 248, 314]) { rr(c, x, 296, 60, 72, 10); c.fill(); }
+    const g = c.createLinearGradient(0, 10, 0, 300); g.addColorStop(0, shade(color, .3)); g.addColorStop(1, shade(color, -.3));
+    c.fillStyle = g; rr(c, 14, 10, 372, 290, 14); c.fill();
+    c.strokeStyle = shade(color, -.35); c.lineWidth = 6; rr(c, 30, 26, 340, 258, 8); c.stroke();
+    c.beginPath(); c.moveTo(200, 26); c.lineTo(200, 284); c.stroke();
+    c.lineWidth = 3; for (let y = 70; y < 280; y += 50){ c.beginPath(); c.moveTo(34, y); c.lineTo(366, y); c.stroke(); }
+    c.fillStyle = '#9aa1a8'; for (const x of [180, 212]) c.fillRect(x, 120, 8, 90);
+    c.fillStyle = '#222'; rr(c, 10, 296, 380, 30, 6); c.fill();
+    c.fillStyle = '#e53935'; rr(c, 24, 302, 60, 18, 4); c.fill(); rr(c, 316, 302, 60, 18, 4); c.fill();
+    c.fillStyle = '#ffb300'; rr(c, 90, 302, 24, 18, 4); c.fill(); rr(c, 286, 302, 24, 18, 4); c.fill();
+    c.fillStyle = '#f5f5ef'; rr(c, 162, 300, 76, 22, 3); c.fill();
+  });
+}
 function billboard(text, bgc, fg){
   return mk(420, 300, c => {
     c.fillStyle = 'rgba(0,0,0,.25)'; c.beginPath(); c.ellipse(210, 292, 170, 8, 0, 0, 7); c.fill();
@@ -182,6 +198,8 @@ function buildSprites(){
     c.closePath(); c.fill();
   });
   for (const i of [1, 2]) for (const v of [-1, 0, 1]) SPR['car' + i + '_' + v] = carSprite(COL[i].body, v, COL[i].plate);
+  SPR.traffic = ['#f2c200', '#f2f2f2', '#2e9e48', '#ff7a1a', '#7b3fbf', '#3a4250'].map(c => carSprite(c, 0, ''));
+  SPR.truck = ['#eceff1', '#ffb300', '#4fc3f7'].map(truckSprite);
 }
 
 const BG = {};
@@ -219,7 +237,8 @@ function layer(img, off, y, h){
 }
 
 // ---------------- Đường đua ----------------
-let segs = [];
+let segs = [], traffic = [];
+const LANE_X = [-.66, 0, .66];
 function lastY(){ return segs.length ? segs[segs.length - 1].p2.world.y : 0; }
 function addSeg(curve, y){
   const n = segs.length;
@@ -254,10 +273,14 @@ function buildTrack(){
   }
   for (let n = 80; n < FINISH - 40; n += 9 + (rnd() * 14 | 0)){
     const t = rnd(), x = rnd() * 1.5 - .75;
-    if (t < .32) segs[n].obj.push({type: 'cone', x, got: false});
-    else if (t < .42) segs[n].obj.push({type: 'oil', x, got: false});
-    else if (t < .54) segs[n].obj.push({type: 'boost', x, got: false});
+    if (t < .14) segs[n].obj.push({type: 'oil', x, got: false});
+    else if (t < .32) segs[n].obj.push({type: 'boost', x, got: false});
     else for (let k = 0; k < 3; k++) segs[n + k * 2].obj.push({type: 'star', x, got: false});
+  }
+  traffic = [];
+  for (let n = 70; n < FINISH - 60; n += 26 + (rnd() * 30 | 0)){
+    const truck = rnd() < .25, pal = truck ? SPR.truck : SPR.traffic;
+    traffic.push({z: n * SEG, x: LANE_X[rnd() * 3 | 0], speed: MAXV * (truck ? .2 + rnd() * .05 : .25 + rnd() * .1), img: pal[rnd() * pal.length | 0], w: truck ? CAR_W * 1.12 : CAR_W, len: truck ? 700 : 480});
   }
 }
 const segAt = z => segs[clamp(Math.floor(z / SEG), 0, segs.length - 1)];
@@ -291,6 +314,11 @@ function start(){
 function botSteer(car){
   const base = Math.floor(car.z / SEG), pct = car.speed / MAXV;
   let target = car.i === 1 ? -.35 : .35;
+  const blocked = l => traffic.some(t => { const dz = t.z - car.z; return dz > -400 && dz < 7000 && Math.abs(t.x - l) < .45; });
+  if (blocked(target)){
+    const free = LANE_X.filter(l => !blocked(l)).sort((p, q) => Math.abs(p - car.x) - Math.abs(q - car.x));
+    if (free.length) target = free[0];
+  }
   for (let n = 1; n <= 25; n++){
     const s = segs[base + n]; if (!s) break;
     for (const o of s.obj) if ((o.type === 'cone' || o.type === 'oil') && !o.got && Math.abs(o.x - target) < .35) target = o.x + (target > o.x ? .45 : -.45);
@@ -346,6 +374,19 @@ function updateCar(car, dt, now){
 }
 
 let bumpT = 0;
+function trafficHit(car, dt){
+  car.hitCd = Math.max(0, (car.hitCd || 0) - dt);
+  if (car.fin) return;
+  for (const t of traffic){
+    const dz = t.z - car.z;
+    if (dz < -t.len * .7 || dz > t.len) continue;
+    const reach = .3 * t.w / CAR_W;
+    if (Math.abs(t.x - car.x) > reach) continue;
+    if (dz > t.len * .3){ car.z = t.z - t.len; car.speed = Math.min(car.speed, t.speed * .6); }
+    car.x += (car.x < t.x ? -1 : 1) * Math.min(.06, reach - Math.abs(t.x - car.x) + .01);
+    if (car.hitCd <= 0){ car.hitCd = .8; cams[car.i].shake = .35; sfx('hit'); toPhone(car.i, 'hit'); }
+  }
+}
 function tick(dt, now){
   if (state === 'count'){
     tState -= dt;
@@ -364,6 +405,8 @@ function tick(dt, now){
     trail.rb = 1 + clamp((gap - 3000) / 40000, 0, .08);
   } else { a.rb = 1; b.rb = 1; }
   updateCar(a, dt, now); updateCar(b, dt, now);
+  if (state === 'race' || state === 'done') for (const t of traffic) t.z += t.speed * dt;
+  if (state === 'race') for (const car of [a, b]) trafficHit(car, dt);
   bumpT -= dt;
   if (Math.abs(a.z - b.z) < 650 && Math.abs(a.x - b.x) < .34){
     const d = a.x < b.x ? -1 : 1, push = (.34 - Math.abs(a.x - b.x)) / 2 + .01;
@@ -439,6 +482,14 @@ function drawArch(s, text, col){
   ctx.fillStyle = '#fff'; ctx.font = `900 ${bh * .42}px system-ui,sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(text, (lx + rx) / 2, Y - ph + bh / 2);
 }
+function drawTraffic(t, s){
+  const pct = (t.z % SEG) / SEG, p1 = s.p1.screen, p2 = s.p2.screen;
+  const scale = lerp(p1.scale, p2.scale, pct), xs = lerp(p1.x, p2.x, pct) + scale * t.x * RW * W / 2, ys = lerp(p1.y, p2.y, pct);
+  const dw = t.w * scale * W / 2, dh = dw * t.img.height / t.img.width, dx = xs - dw / 2, dy = ys - dh;
+  if (dw < 2 || dx > W || dx + dw < 0) return;
+  const ch = Math.max(0, dy + dh - s.clip); if (ch >= dh) return;
+  ctx.drawImage(t.img, 0, 0, t.img.width, t.img.height - t.img.height * ch / dh, dx, dy, dw, dh - ch);
+}
 function drawCar(car, s, now){
   const pct = (car.z % SEG) / SEG, p1 = s.p1.screen, p2 = s.p2.screen;
   const scale = lerp(p1.scale, p2.scale, pct), xs = lerp(p1.x, p2.x, pct) + scale * car.x * RW * W / 2, ys = lerp(p1.y, p2.y, pct);
@@ -474,7 +525,10 @@ function drawCar(car, s, now){
   ctx.fillStyle = COL[car.i].ui; rr(ctx, xs - tw / 2, dy - fs * 1.9, tw, fs * 1.5, fs * .75); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.fillText(label, xs, dy - fs * 1.15);
 }
+let tmap = new Map();
 function render(now){
+  tmap = new Map();
+  for (const t of traffic){ const k = Math.floor(t.z / SEG); if (!tmap.has(k)) tmap.set(k, []); tmap.get(k).push(t); }
   const FW = W, half = Math.floor(FW / 2);
   for (const i of [1, 2]){
     const vx = i === 1 ? 0 : FW - half;
@@ -524,6 +578,7 @@ function renderView(vi, now){
     }
     if (s.i === START) drawArch(s, 'XUẤT PHÁT', '#1565c0');
     if (s.i === FINISH) drawArch(s, 'VỀ ĐÍCH', '#c62828');
+    const tl = tmap.get(s.i); if (tl) for (const t of tl) drawTraffic(t, s);
     const oz = Math.floor(other.z / SEG), mz = Math.floor(me.z / SEG);
     if (oz === s.i && other.z >= me.z) drawCar(other, s, now);
     if (mz === s.i) drawCar(me, s, now);
